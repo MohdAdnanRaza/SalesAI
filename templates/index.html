@@ -1,8 +1,96 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SalesIntel AI</title><link rel="stylesheet" href="/static/style.css"><script src="/static/script.js" defer></script></head>
-<body><header><div class="brand">SalesIntel <span>AI</span></div><a href="/docs">API documentation ↗</a></header>
-<main><section class="intro"><p class="eyebrow">SALES INTELLIGENCE / RESEARCH WORKSPACE</p><h1>Know your next customer.</h1><p>Research companies, discover decision-makers and generate evidence-backed sales briefs with AI agents.</p></section>
-<section class="panel"><div id="mode" role="status" class="notice">Checking backend…</div><form id="research-form"><label for="company">Company name</label><div class="search"><input id="company" required minlength="2" maxlength="100" placeholder="e.g. Notion" autocomplete="off"><button id="submit" type="submit" disabled>Research company →</button></div></form><p id="status" role="status" aria-live="polite"></p></section>
-<section class="agents" aria-label="Research stages"><div data-agent="web"><small>01 / DISCOVER</small><strong>Web research</strong><span>Waiting</span></div><div data-agent="company"><small>02 / UNDERSTAND</small><strong>Company intelligence</strong><span>Waiting</span></div><div data-agent="people"><small>03 / IDENTIFY</small><strong>People research</strong><span>Waiting</span></div><div data-agent="writer"><small>04 / SYNTHESIZE</small><strong>Report writer</strong><span>Waiting</span></div></section>
-<section id="results" hidden><div class="panel"><div class="result-head"><div><p class="eyebrow">RESEARCH BRIEF</p><h2 id="result-title"></h2><p id="cost"></p></div><button id="download" type="button" class="secondary">Download report ↓</button></div><div id="warnings"></div><article id="report"></article></div><section class="panel"><h2>Evidence & sources</h2><div id="evidence"></div></section><details class="panel"><summary>Treg API call log</summary><pre id="calls"></pre></details></section>
-<footer>Powered by Treg · LangGraph · FastAPI</footer></main></body></html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SalesIntel AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+<!-- Markdown rendering + HTML sanitising for the AI report -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" defer></script>
+<script src="/static/script.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">◆</span>SalesIntel <span>AI</span></div>
+  <div class="topbar-right">
+    <span id="mode" class="pill" role="status">Checking backend…</span>
+    <a href="/docs" class="link">API docs ↗</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="eyebrow">Multi-agent sales research</p>
+    <h1>Know your next customer<br>in <em>30 seconds</em>.</h1>
+    <p class="sub">Four AI agents search the web, profile the company, find decision-makers and write an evidence-backed brief, with every claim cited.</p>
+  </section>
+
+  <section class="card search-card">
+    <form id="research-form">
+      <label for="company">Company name</label>
+      <div class="search">
+        <input id="company" required minlength="2" maxlength="100" placeholder="e.g. Notion, Stripe, Figma" autocomplete="off">
+        <button id="submit" type="submit" disabled><span class="btn-label">Research</span><span aria-hidden="true">→</span></button>
+      </div>
+      <div class="examples" aria-label="Examples">
+        <span>Try:</span>
+        <button type="button" class="chip" data-example="Notion">Notion</button>
+        <button type="button" class="chip" data-example="Stripe">Stripe</button>
+        <button type="button" class="chip" data-example="Figma">Figma</button>
+        <button type="button" class="chip" data-example="Linear">Linear</button>
+      </div>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="pipeline" aria-label="Research stages">
+    <div class="progress"><div id="progress-bar"></div></div>
+    <ol class="stages">
+      <li class="stage" data-agent="web"><span class="num">1</span><div><strong>Web research</strong><small>Search &amp; find official site</small></div><span class="state">Waiting</span></li>
+      <li class="stage" data-agent="company"><span class="num">2</span><div><strong>Company intel</strong><small>Industry, products, news</small></div><span class="state">Waiting</span></li>
+      <li class="stage" data-agent="people"><span class="num">3</span><div><strong>People research</strong><small>Decision-makers &amp; roles</small></div><span class="state">Waiting</span></li>
+      <li class="stage" data-agent="writer"><span class="num">4</span><div><strong>Report writer</strong><small>Claude writes cited brief</small></div><span class="state">Waiting</span></li>
+    </ol>
+  </section>
+
+  <section id="results" hidden>
+    <div class="card summary">
+      <div class="summary-head">
+        <div>
+          <p class="eyebrow">Research brief</p>
+          <h2 id="result-title"></h2>
+          <a id="result-site" class="link" target="_blank" rel="noopener noreferrer" hidden></a>
+        </div>
+        <div class="actions">
+          <button id="copy" type="button" class="secondary">Copy</button>
+          <button id="download" type="button" class="secondary">Download .md</button>
+        </div>
+      </div>
+      <dl class="stats">
+        <div><dt>Status</dt><dd id="stat-status"></dd></div>
+        <div><dt>Time</dt><dd id="stat-time"></dd></div>
+        <div><dt>Sources</dt><dd id="stat-sources"></dd></div>
+        <div><dt>Treg cost</dt><dd id="stat-cost"></dd></div>
+      </dl>
+      <div id="warnings"></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-report" aria-controls="panel-report" aria-selected="true">Report</button>
+        <button role="tab" id="tab-evidence" aria-controls="panel-evidence" aria-selected="false">Evidence <span id="ev-count" class="count"></span></button>
+        <button role="tab" id="tab-calls" aria-controls="panel-calls" aria-selected="false">API calls</button>
+      </div>
+      <article id="panel-report" role="tabpanel" aria-labelledby="tab-report" class="report"></article>
+      <div id="panel-evidence" role="tabpanel" aria-labelledby="tab-evidence" hidden></div>
+      <div id="panel-calls" role="tabpanel" aria-labelledby="tab-calls" hidden></div>
+    </div>
+  </section>
+
+  <footer>Powered by Treg · LangGraph · Claude · FastAPI</footer>
+</main>
+</body>
+</html>

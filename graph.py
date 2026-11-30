@@ -23,6 +23,20 @@ class State(TypedDict, total=False):
 
 
 def run_research(name, demo=True):
+    """Run the whole workflow and return the final result (used by POST /research)."""
+    result = None
+    for event in stream_research(name, demo):
+        if event['type'] == 'result':
+            result = event['data']
+    return result
+
+
+def stream_research(name, demo=True):
+    """Run the workflow step by step, yielding a progress event after every agent.
+
+    Yields {'type':'stage', 'stage':..., 'warnings':[...]} as each agent finishes,
+    then one final {'type':'result', 'data':{...}}. The browser uses this for live progress.
+    """
     name = valid_company(name)
     treg = Treg()
     # Claude client. It reads ANTHROPIC_API_KEY from the environment (.env).
@@ -126,6 +140,18 @@ def run_research(name, demo=True):
     builder.add_conditional_edges('supervisor',lambda s:s['next'],{'web':'web','company':'company','people':'people','writer':'writer','end':END})
     for task in ('web','company','people','writer'):
         builder.add_edge(task,'supervisor')
-    result = builder.compile().invoke({'company':name,'website':'','evidence':[],'completed':[],'warnings':[]},config={'recursion_limit':15})
+    graph = builder.compile()
+    initial = {'company':name,'website':'','evidence':[],'completed':[],'warnings':[]}
+    result = dict(initial)
+    # stream_mode=['updates','values']: 'updates' tells us WHICH node just ran,
+    # 'values' gives the full state after that step.
+    for mode, chunk in graph.stream(initial, config={'recursion_limit':15}, stream_mode=['updates','values']):
+        if mode == 'values':
+            result = chunk
+        else:
+            for node, update in chunk.items():
+                if node != 'supervisor':
+                    yield {'type':'stage','stage':node,'warnings':(update or {}).get('warnings',[])}
+    result = dict(result)
     result.update(demo=demo,treg_cost_usd=treg.cost/1_000_000,calls=treg.calls,status='partial' if result['warnings'] else 'success')
-    return result
+    yield {'type':'result','data':result}

@@ -293,7 +293,15 @@ templates = Jinja2Templates(directory=BASE / 'templates')                      #
 | `GET /` | Returns `index.html`. |
 | `GET /health` | Returns `{'status':'ok','demo':true/false}`. The page uses it to show the mode banner. |
 | `POST /research` | Main endpoint. Validates the body with Pydantic (`company_name` must be 2–100 chars), checks that both API keys exist in live mode (503 if not), runs `run_research`, and turns a `ValueError` into HTTP 422. |
+| `POST /research/stream` | Same research, but streams **one JSON line per finished agent** (NDJSON) so the browser can show live progress. It validates the name *before* streaming starts, so bad input still gets a clean 422. |
 | `GET /docs` | Automatic Swagger UI from FastAPI. Try the API there. |
+
+### How live progress works (`stream_research` in graph.py)
+`graph.stream(initial, stream_mode=['updates','values'])` yields `(mode, chunk)` pairs after every step:
+- `'updates'` → `{node_name: what_it_returned}`, so we know **which agent** just finished and yield `{'type':'stage', 'stage': 'web'}`.
+- `'values'` → the full state after that step. We keep the last one as the final result.
+
+`run_research()` just consumes the same stream and returns the final result, so both endpoints share one code path.
 
 `class ResearchRequest(BaseModel)` is a Pydantic model. FastAPI validates incoming JSON against it automatically.
 
@@ -305,6 +313,12 @@ templates = Jinja2Templates(directory=BASE / 'templates')                      #
 A static page with: a header, a search form (`#company` and `#submit`), four "agent cards" (`data-agent="web"` and so on), and a hidden `#results` section with the report, warnings, evidence and call log.
 
 ### `static/script.js`
+Updated version:
+- `runResearch()` POSTs to `/research/stream` and reads the response with `response.body.getReader()`. It splits the text on newlines, parses each JSON event, and updates the pipeline cards and progress bar live.
+- `renderReport()` turns Claude's Markdown into HTML with **marked**, then cleans it with **DOMPurify**, because AI output is untrusted and must never be inserted raw. Citations like `[3]` become clickable badges that jump to evidence #3.
+- The page has tabs (Report, Evidence, API calls), Copy and Download buttons, and example chips.
+
+Original version:
 - `$ = id => document.getElementById(id)` is a shortcut.
 - `checkHealth()` calls `/health`, shows Demo or Live mode, and enables the button.
 - On form submit it `fetch('/research', POST JSON)`, marks the cards as running, then calls `showResult(data)`.
